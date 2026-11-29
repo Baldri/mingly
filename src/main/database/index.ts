@@ -103,6 +103,25 @@ export function saveDatabase(): void {
 
   try {
     const data = db.export()
+
+    // sql.js resets PRAGMA foreign_keys to 0 on every export(). Measured on
+    // 2026-11-29 against this sql.js: 1 before the call, 0 after, and a parent
+    // delete then left its child row behind; with the pragma re-asserted the
+    // same delete removed it. Enforcement therefore ended at the first save,
+    // and every ON DELETE CASCADE in this schema was inert for the rest of the
+    // session -- deleting a conversation left the images dropped into it in the
+    // database.
+    //
+    // Re-asserted here rather than at the delete sites: the schema already
+    // declares the intent four times, and a new child table would otherwise
+    // have to remember this quirk to be safe.
+    //
+    // Safe for the table rebuilds in migration 14, which is the only caller of
+    // rebuildTable: that code turns the pragma off around its DROP TABLE and
+    // restores what it found (see the comment above it), so a rebuild still
+    // drops a parent without cascading into its children.
+    db.run('PRAGMA foreign_keys = ON')
+
     const buffer = Buffer.from(data)
     fs.writeFileSync(dbPath, buffer)
   } catch (err) {
