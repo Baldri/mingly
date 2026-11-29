@@ -78,8 +78,31 @@ export async function initializeDatabase(dataDir?: string): Promise<void> {
   // Enable foreign keys
   db.run('PRAGMA foreign_keys = ON')
 
-  // Run migrations
-  runMigrations(db)
+  try {
+    runMigrations(db)
+  } catch (err) {
+    // The migrations run in memory and nothing has reached disk yet:
+    // saveDatabase() below is the only save on this path. It has to stay that
+    // way, and until now it did not.
+    //
+    // The handle is assigned above, BEFORE the migrations, and it used to
+    // survive this failure. src/main/index.ts logged the error and let the app
+    // continue, so the first write afterwards went dbRun -> scheduleSave ->
+    // saveDatabase and persisted the half applied schema over the user's file.
+    // The missing transaction around the migrations was never what caused that
+    // -- this was.
+    //
+    // Releasing the handle turns the guards that already exist into the right
+    // behaviour: getDatabase() throws, so every dbRun/dbGet/dbAll fails loudly
+    // instead of writing into a half migrated schema, and saveDatabase()
+    // returns early, so the file on disk stays exactly as it was found.
+    log.error('Migration failed, releasing the database handle', {
+      error: String(err)
+    })
+    db.close()
+    db = null
+    throw err
+  }
 
   // Save after migrations
   saveDatabase()
