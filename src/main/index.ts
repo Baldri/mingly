@@ -1,4 +1,4 @@
-import { app, BrowserWindow, session } from 'electron'
+import { app, BrowserWindow, dialog, session } from 'electron'
 import { join } from 'path'
 import { registerIPCHandlers } from './ipc-handlers'
 import { initializeDatabase, closeDatabase } from './database'
@@ -129,7 +129,25 @@ app.whenReady().then(async () => {
     await initializeDatabase()
     console.log('Database initialized successfully')
   } catch (error) {
+    // Not swallowed any more. initializeDatabase releases its handle on a
+    // failed migration, so every later query throws and nothing is written --
+    // continuing would start Mingly as a shell in which each feature fails on
+    // its own, without the user ever learning why. Worse, before that change
+    // the handle survived and the first write persisted a half migrated schema
+    // over the user's database.
+    //
+    // So: say it once, and stop. The file on disk is untouched at this point,
+    // which is what the message promises.
     console.error('Failed to initialize database:', error)
+    dialog.showErrorBox(
+      'Mingly kann die Datenbank nicht öffnen',
+      'Die lokale Datenbank konnte nicht geöffnet werden, deshalb startet ' +
+        'Mingly nicht. Die Datei auf der Festplatte wurde dabei nicht ' +
+        'verändert.\n\n' +
+        String(error)
+    )
+    app.quit()
+    return
   }
 
   // Register all IPC handlers
