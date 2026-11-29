@@ -1,51 +1,45 @@
 /**
  * Build-time secret injection for license validation.
  *
- * Reads MINGLY_LICENSE_SECRET from environment (or .env file) and generates
- * a TypeScript module that exports the secret. This file is gitignored so the
- * secret never leaks into the public repository.
+ * Reads MINGLY_LICENSE_SECRET from the environment (or a .env file) and
+ * generates a TypeScript module that exports the secret. That file is
+ * gitignored, so the secret never reaches the public repository.
  *
- * Usage: npx tsx scripts/inject-secret.ts
- * Called automatically via `prebuild:main` in package.json (also runs in CI
- * before typecheck/tests, since license-activation.ts imports the module).
+ * Usage:
+ *   npx tsx scripts/inject-secret.ts
+ *   npx tsx scripts/inject-secret.ts --require-production
+ *   npx tsx scripts/inject-secret.ts --out <path> --env <path>
+ *
+ * `--require-production` turns a missing secret from a warning into a stop.
+ * The packaging scripts (`pack`, `dist`, ...) pass it; `prebuild:main`, which
+ * also covers `npm run dev` and CI, does not.
+ *
+ * All the logic lives in ./lib/license-secret so that it can be tested.
  */
 
-import { writeFileSync, existsSync, readFileSync } from 'fs'
 import { join } from 'path'
 
-const OUTPUT_PATH = join(__dirname, '..', 'src', 'main', 'services', '_license-secret.ts')
-const ENV_PATH = join(__dirname, '..', '.env')
-const DEV_FALLBACK = 'mingly-dev-secret-not-for-production'
+import { parseArgs, runInjection } from './lib/license-secret'
 
-function loadEnvSecret(): string | undefined {
-  if (process.env.MINGLY_LICENSE_SECRET) {
-    return process.env.MINGLY_LICENSE_SECRET
+const DEFAULT_OUT = join(__dirname, '..', 'src', 'main', 'services', '_license-secret.ts')
+const DEFAULT_ENV = join(__dirname, '..', '.env')
+
+try {
+  const args = parseArgs(process.argv.slice(2))
+  const outcome = runInjection({
+    env: process.env,
+    outPath: args.outPath ?? DEFAULT_OUT,
+    envPath: args.envPath ?? DEFAULT_ENV,
+    requireProduction: args.requireProduction,
+  })
+
+  if (outcome.code === 0) {
+    console.log(`[inject-secret] ${outcome.message}`)
+  } else {
+    console.error(`[inject-secret] ${outcome.message}`)
   }
-
-  if (existsSync(ENV_PATH)) {
-    const content = readFileSync(ENV_PATH, 'utf-8')
-    const match = content.match(/^MINGLY_LICENSE_SECRET=(.+)$/m)
-    if (match && match[1] && match[1] !== 'your-secret-here') {
-      return match[1].trim()
-    }
-  }
-
-  return undefined
+  process.exit(outcome.code)
+} catch (error) {
+  console.error(`[inject-secret] ${error instanceof Error ? error.message : String(error)}`)
+  process.exit(1)
 }
-
-const secret = loadEnvSecret()
-const isProduction = !!secret
-
-if (!secret) {
-  console.log('[inject-secret] No MINGLY_LICENSE_SECRET found — using dev fallback')
-} else {
-  console.log('[inject-secret] Production secret injected')
-}
-
-const output = `// AUTO-GENERATED — do not edit. Regenerated on every build.
-export const LICENSE_HMAC_SECRET = '${secret || DEV_FALLBACK}'
-export const IS_PRODUCTION_SECRET = ${isProduction}
-`
-
-writeFileSync(OUTPUT_PATH, output, 'utf-8')
-console.log(`[inject-secret] Written to ${OUTPUT_PATH}`)
