@@ -38,11 +38,26 @@ export function isProtectionLevel(value: unknown): value is PIISensitivity {
 
 /** Highest level in the list; `low` when the list is empty. */
 export function maxSensitivity(levels: PIISensitivity[]): PIISensitivity {
-  return levels.reduce<PIISensitivity>(
-    (highest, current) =>
-      SENSITIVITY_ORDER[current] > SENSITIVITY_ORDER[highest] ? current : highest,
-    'low'
-  )
+  return levels.reduce<PIISensitivity>((highest, current) => {
+    // A level this vocabulary does not know is the strictest case, not the
+    // most permissive one. Comparing SENSITIVITY_ORDER[current] drops such a
+    // value silently: it is undefined, and `undefined > 0` is false, so the
+    // result stayed `low` -- the most permissive possible answer to "we do
+    // not know how sensitive this is". classify() takes the workspace class
+    // from the IPC boundary, where a stored NULL or free text reaches it, so
+    // the case is not hypothetical.
+    //
+    // policy-engine.ts guards its own entry, but cannot see this one: `low`
+    // is a VALID level, so the guard passes it and the `low` branch permits
+    // every candidate. The hole therefore has to close here.
+    //
+    // `critical` rather than a throw: every caller is a guard, and a guard
+    // that raises stops the request in a way the user cannot act on. Same
+    // choice audio-residency.ts makes with UNDECLARED_LEVEL, for the same
+    // reason -- a missing declaration must narrow, not widen.
+    if (!isProtectionLevel(current)) return 'critical'
+    return SENSITIVITY_ORDER[current] > SENSITIVITY_ORDER[highest] ? current : highest
+  }, 'low')
 }
 
 /** Result of classifying one request. */
