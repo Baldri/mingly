@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { evaluate, DEFAULT_POLICY } from '../../src/main/policy/policy-engine'
 import type { RegistryEntry } from '../../src/main/routing/provider-registry'
 import type { Classification } from '../../src/main/policy/policy-types'
+import { classify } from '../../src/main/policy/sensitivity-classifier'
 import type { Residency } from '../../src/shared/provider-types'
 
 function candidate(id: string, residency: Residency): RegistryEntry {
@@ -160,5 +161,29 @@ describe('a level the policy core does not know', () => {
     const decision = evaluate(DEFAULT_POLICY, classification('low'), CANDIDATES)
     expect(decision.allowed).toEqual(['infomaniak', 'anthropic', 'tenant'])
     expect(decision.appliedRule).toBe(null)
+  })
+})
+
+describe('an unknown workspace class reaching the policy through classify', () => {
+  /**
+   * The end of the path the guard in evaluate() cannot see. classify() takes
+   * the workspace class from the IPC boundary and runs it through
+   * maxSensitivity, which used to drop an unknown value and return `low` --
+   * a VALID level, so evaluate()'s own check passes it through and the `low`
+   * branch permits every candidate. The hole therefore closed one layer up.
+   */
+  const FROM_STORAGE = 'WORKSPACE_CLASS_FROM_STORAGE' as unknown as Classification['level']
+
+  it('restricts to Swiss endpoints instead of permitting everything', () => {
+    const classified = classify([], FROM_STORAGE)
+    expect(classified.level).toBe('critical')
+
+    const decision = evaluate(DEFAULT_POLICY, classified, CANDIDATES)
+    expect(decision.allowed).toEqual(['infomaniak'])
+    expect(decision.appliedRule).toBe('sensitive-stays-ch')
+  })
+
+  it('carries the offending value into the reason, for the audit entry', () => {
+    expect(classify([], FROM_STORAGE).reason).toContain('WORKSPACE_CLASS_FROM_STORAGE')
   })
 })
