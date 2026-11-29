@@ -114,3 +114,51 @@ describe('on-device execution', () => {
     expect(decision.allowed).not.toContain('tenant')
   })
 })
+
+describe('a level the policy core does not know', () => {
+  /**
+   * The protection level does not always arrive typed. A workspace setting is
+   * stored data — NULL or free text — and residency-guard.ts derives the level
+   * from a Record lookup that yields `undefined` for an unexpected key. Before
+   * this guard, such a value matched no rule, and the `!rule` branch handed
+   * back every candidate: the strictest case became the most permissive one.
+   *
+   * audio-residency.ts measured exactly that on 2026-10-25 and defended
+   * against it AT ITS OWN CALL SITE. The other two callers of evaluate() have
+   * no such check, so the defence belonged in the core, which every path has
+   * to pass.
+   *
+   * The casts are deliberate: these values cannot occur in typed code, which
+   * is the point — they arrive from storage and from Record lookups. Written
+   * as `as unknown as` rather than `any`, which CLAUDE.md rules out.
+   */
+  function withLevel(level: unknown): Classification {
+    return {
+      level: level as Classification['level'],
+      reason: 'test',
+      bySource: { regex: 0, ner: 0, swiss: 0, custom: 0 }
+    }
+  }
+
+  it.each([
+    ['an uppercase level', 'CRITICAL'],
+    ['free text', 'foo'],
+    ['an empty string', ''],
+    ['undefined', undefined],
+    ['null', null]
+  ])('permits nothing for %s', (_label, level) => {
+    const decision = evaluate(DEFAULT_POLICY, withLevel(level), CANDIDATES)
+    expect(decision.allowed).toEqual([])
+    expect(decision.appliedRule).toBe(null)
+    expect(decision.policyVersion).toBe(DEFAULT_POLICY.version)
+  })
+
+  it('still permits every candidate at the valid lowest level', () => {
+    // The guard must not narrow `low`. Permitting an unverified tenant
+    // endpoint there is deliberate and pinned above; this test fails if the
+    // fix for the unknown case swallows the known one with it.
+    const decision = evaluate(DEFAULT_POLICY, classification('low'), CANDIDATES)
+    expect(decision.allowed).toEqual(['infomaniak', 'anthropic', 'tenant'])
+    expect(decision.appliedRule).toBe(null)
+  })
+})

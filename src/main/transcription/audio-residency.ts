@@ -13,7 +13,7 @@
  */
 
 import { evaluate } from '../policy/policy-engine'
-import { SENSITIVITY_ORDER } from '../policy/policy-types'
+import { isProtectionLevel } from '../policy/policy-types'
 import type { Classification, PolicySet } from '../policy/policy-types'
 import type { PIISensitivity } from '../privacy/pii-types'
 import { TRANSCRIPTION_TARGETS } from './transcription-targets'
@@ -36,16 +36,16 @@ const UNDECLARED_LEVEL: PIISensitivity = 'critical'
  */
 const NO_DETECTOR_HITS: Classification['bySource'] = { regex: 0, ner: 0, swiss: 0, custom: 0 }
 
-/**
- * A workspace setting reaches us as stored data — NULL, or free text — not
- * as a typed level, and the policy core treats a level it does not know as
- * "no rule applies" and permits every candidate. Measured on 2026-10-25:
- * `evaluate` with 'CRITICAL', 'foo' or null returns all candidates, with
- * `appliedRule: null`. Such a value must never reach it.
+/*
+ * A workspace setting reaches us as stored data — NULL, or free text — not as
+ * a typed level. Measured on 2026-10-25, the policy core then treated such a
+ * level as "no rule applies" and permitted every candidate. The core refuses
+ * it since then (policy-engine.ts), so this is no longer the only line of
+ * defence — but the check stays, because it produces a better outcome here:
+ * an undeclared level becomes UNDECLARED_LEVEL and audio still has a Swiss
+ * target, where the core alone would permit nothing. `isProtectionLevel` now
+ * comes from policy-types so there is one definition, not two that can drift.
  */
-function isProtectionLevel(value: unknown): value is PIISensitivity {
-  return typeof value === 'string' && Object.keys(SENSITIVITY_ORDER).includes(value)
-}
 
 /**
  * Pick the transcription target a workspace's declared level permits.

@@ -8,7 +8,7 @@
  */
 
 import type { RegistryEntry } from '../routing/provider-registry'
-import { atLeast, SENSITIVITY_ORDER } from './policy-types'
+import { atLeast, isProtectionLevel, SENSITIVITY_ORDER } from './policy-types'
 import type { Classification, PolicySet, PolicyDecision, PolicyRule } from './policy-types'
 
 /**
@@ -37,6 +37,22 @@ export function evaluate(
   classification: Classification,
   candidates: RegistryEntry[]
 ): PolicyDecision {
+  // A level this vocabulary does not know is the strictest case, not the most
+  // permissive one. Without this check it matches no rule, and the `!rule`
+  // branch below hands back every candidate — including US residency and
+  // unverified tenant endpoints. That branch is right for `low`, which
+  // legitimately matches no rule (pinned in tests/unit/policy-engine.test.ts);
+  // it is wrong for a value that should never have arrived.
+  //
+  // audio-residency.ts measured this on 2026-10-25 and guarded ITS OWN call
+  // site. The other two callers — service-layer.ts:99 and
+  // residency-guard.ts:56 — did not, and a guard on one source does not
+  // protect a path that does not pass it. So the check belongs here, on the
+  // level every path has to cross.
+  if (!isProtectionLevel(classification.level)) {
+    return { allowed: [], appliedRule: null, policyVersion: policy.version }
+  }
+
   // Of the rules that apply, the one with the highest threshold wins — that
   // is the strictest. Never resolve this by counting allowedResidency
   // entries; that would make the outcome depend on how the rule set happens
