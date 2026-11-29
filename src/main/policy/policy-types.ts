@@ -22,6 +22,20 @@ export function atLeast<T extends string>(order: Record<T, number>, level: T, th
   return order[level] >= order[threshold]
 }
 
+/**
+ * Whether `value` is one of the levels this vocabulary knows.
+ *
+ * The level does not always arrive typed. A workspace setting is stored data
+ * — NULL or free text — and residency-guard.ts derives it from a Record
+ * lookup that yields `undefined` for an unexpected key. `atLeast` compares
+ * `order[level]`, which is undefined for such a value, so every comparison is
+ * false. That reads as "no rule applies" rather than as an error, which is
+ * why this check has to run before any comparison.
+ */
+export function isProtectionLevel(value: unknown): value is PIISensitivity {
+  return typeof value === 'string' && Object.keys(SENSITIVITY_ORDER).includes(value)
+}
+
 /** Highest level in the list; `low` when the list is empty. */
 export function maxSensitivity(levels: PIISensitivity[]): PIISensitivity {
   return levels.reduce<PIISensitivity>(
