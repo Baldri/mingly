@@ -25,9 +25,23 @@ jobs:
 
       # _license-secret.ts is generated (gitignored) — required by
       # license-activation.ts before tsc/vitest can run.
+      #
+      # No MINGLY_LICENSE_SECRET is passed here, on purpose. This job needs the
+      # FILE to exist, not a usable key: without the variable inject-secret
+      # writes the publicly known dev fallback and exits 0.
+      #
+      # Measured 2026-11-30 on a clean state -- the generated file was DELETED
+      # first, because the keep-existing guard from #39/#62 otherwise keeps an
+      # older production secret in place and the run silently measures that
+      # instead of the fallback. On the fallback: typecheck 0, lint 0, the full
+      # suite 0 (3204 tests in 170 files), build:main 0, build:renderer 0.
+      #
+      # Only the release job gets the production key, because only it ships an
+      # artefact that has to activate real licences. Giving the same key to
+      # typecheck, test, lint and build put it within reach of every
+      # devDependency in four jobs in exchange for nothing. Held by
+      # tests/unit/ci-license-secret-least-privilege.test.ts.
       - name: Inject license secret
-        env:
-          MINGLY_LICENSE_SECRET: ${{ secrets.MINGLY_LICENSE_SECRET }}
         run: npx tsx scripts/inject-secret.ts
 
       # The four tsc runs of `npm run typecheck`, not a hand-copied subset.
@@ -66,9 +80,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # No MINGLY_LICENSE_SECRET: the dev fallback is enough here. The
+      # measurement and the reasoning are in the Type Check job.
       - name: Inject license secret
-        env:
-          MINGLY_LICENSE_SECRET: ${{ secrets.MINGLY_LICENSE_SECRET }}
         run: npx tsx scripts/inject-secret.ts
 
       - name: Run tests with coverage
@@ -112,9 +126,9 @@ jobs:
       # Typed rules need a complete program: _license-secret.ts is generated
       # and gitignored, and without it the main-process tsconfig has an
       # unresolved import.
+      # No MINGLY_LICENSE_SECRET: the dev fallback is enough here. The
+      # measurement and the reasoning are in the Type Check job.
       - name: Inject license secret
-        env:
-          MINGLY_LICENSE_SECRET: ${{ secrets.MINGLY_LICENSE_SECRET }}
         run: npx tsx scripts/inject-secret.ts
 
       - name: Lint
@@ -139,10 +153,11 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # prebuild:main runs inject-secret automatically (npm lifecycle hook)
+      # prebuild:main runs inject-secret automatically (npm lifecycle hook);
+      # without the variable it writes the dev fallback. Nothing built here is
+      # shipped -- the release job builds the artefact that is. The measurement
+      # is in the Type Check job.
       - name: Build main process
-        env:
-          MINGLY_LICENSE_SECRET: ${{ secrets.MINGLY_LICENSE_SECRET }}
         run: npm run build:main
 
       - name: Build renderer
