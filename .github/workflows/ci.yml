@@ -222,6 +222,20 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # The packaging gate, on this path specifically.
+      #
+      # `npm run build` below is deliberately permissive: it is the same script
+      # `npm run dev` and the jobs above use, and a missing secret there is a
+      # warning, not a stop. The npm scripts pack/dist/dist:* carry the stop for
+      # local packaging -- but this job calls `npx electron-builder` directly and
+      # so never passes through any of them. Without this step a release built
+      # with an empty secret would publish, and the dev fallback would only
+      # surface when a user tried to activate a licence.
+      - name: Verify a production licence secret is present
+        env:
+          MINGLY_LICENSE_SECRET: ${{ secrets.MINGLY_LICENSE_SECRET }}
+        run: npm run verify:license-secret
+
       # prebuild:main runs inject-secret automatically (npm lifecycle hook)
       - name: Build
         env:

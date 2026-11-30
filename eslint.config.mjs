@@ -9,12 +9,18 @@
 //   tsconfig.json       -> src/renderer, src/shared, src/preload
 //   tsconfig.main.json  -> src/main (without tests)
 //   tsconfig.server.json-> src/server
-//   tsconfig.test.json  -> tests/, src/**/__tests__/
+//   tsconfig.test.json  -> tests/, src/**/__tests__/, scripts/lib/
 //
 // NOT linted, because no tsconfig covers them and therefore no typed rule can
 // run on them: electron.vite.config.ts, vite.config.ts, vitest.config.ts,
 // vitest.redteam.config.ts, scripts/inject-secret.ts, scripts/ner-eval/run.ts,
 // scripts/ner-eval/battery.ts. Those seven are outside the typecheck gate too.
+//
+// scripts/lib/ is the exception and the pattern worth copying: its one file is
+// imported by tests/unit/license-secret-injection.test.ts, which puts it inside
+// tsconfig.test.json's program, so both the typecheck and the typed rules reach
+// it. scripts/inject-secret.ts stays outside -- it is now a thin argv-and-exit
+// wrapper, and a child-process test in that same suite covers its exit codes.
 // Checked by hand on 2026-11-23: five of the seven contain no `async`,
 // `await`, `Promise`, `then(`, `setTimeout` or `setInterval` at all; the two
 // that do (scripts/ner-eval/run.ts, scripts/inject-secret.ts) terminate their
@@ -93,5 +99,8 @@ export default [
   ),
   typedBlock(['src/main/**/*.ts'], './tsconfig.main.json', ['**/__tests__/**', '**/*.test.ts']),
   typedBlock(['src/server/**/*.ts'], './tsconfig.server.json'),
-  typedBlock(['tests/**/*.{ts,tsx}', 'src/**/__tests__/**/*.{ts,tsx}'], './tsconfig.test.json'),
+  typedBlock(
+    ['tests/**/*.{ts,tsx}', 'src/**/__tests__/**/*.{ts,tsx}', 'scripts/lib/**/*.ts'],
+    './tsconfig.test.json',
+  ),
 ]
