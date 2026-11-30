@@ -61,6 +61,27 @@ export function evaluate(
   // wins). That is not a supported way to express a policy — a rule set
   // with such a tie is an authoring error, not a case this function
   // arbitrates meaningfully.
+  //
+  // DEBT: a rule's own `minSensitivity` is trusted, because every PolicySet in
+  // this build comes from typed code -- DEFAULT_POLICY above, or the typed
+  // `policy` option of transcription/job-runner.ts -- and the well-formedness
+  // of DEFAULT_POLICY is pinned in tests/unit/policy-engine.test.ts
+  // -> validate it here as soon as a PolicySet reaches evaluate() from outside
+  // typed code: a file, the database, an IPC payload, a tenant setting.
+  //
+  // This is the OTHER HALF of the fail-open the guard above closes, and it has
+  // the same shape: `atLeast` compares SENSITIVITY_ORDER[threshold], which is
+  // undefined for a threshold outside the vocabulary, so every comparison is
+  // false and the rule never fires. It does not raise -- it DROPS that rule,
+  // and the decision falls through to a looser rule or to the `!rule` branch,
+  // which permits every candidate. Measured 2026-10-25: `minSensitivity:
+  // 'bogus'` at level `critical` returned [local, us], appliedRule null.
+  //
+  // Deliberately not fixed here, because the semantics are an architecture
+  // decision that belongs to whoever introduces that loader: refusing the
+  // whole set (`allowed: []`) is loud, but one typo then stops all routing and
+  // `appliedRule: null` does not say why; reading the bad threshold as
+  // `critical` instead guesses what the author meant.
   const rule = policy.rules
     .filter((candidate) => atLeast(SENSITIVITY_ORDER, classification.level, candidate.minSensitivity))
     .reduce<PolicyRule | null>(
