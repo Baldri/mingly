@@ -8,13 +8,14 @@
  *    tenant, and `deleteJob` refuses a job that is not the caller's instead of
  *    quietly doing nothing - a silent no-op would look like a successful
  *    deletion to whoever asked for it.
- * 2. **Segments are deleted EXPLICITLY, never by cascade.** The foreign key on
- *    `transcription_segments` declares ON DELETE CASCADE, but sql.js resets
- *    PRAGMA foreign_keys to 0 on every `export()`, i.e. on every
- *    `saveDatabase()`, so the cascade does not run (migration 12 says the same
- *    at the schema). Without the explicit DELETE the transcript text would
- *    stay behind as orphan rows - "Löschen muss löschen" (design 8) failed in
- *    the one way nobody would notice.
+ * 2. **Segments are deleted EXPLICITLY, not left to the cascade.** The foreign
+ *    key on `transcription_segments` declares ON DELETE CASCADE, and that
+ *    cascade does fire: sql.js resets PRAGMA foreign_keys to 0 on every
+ *    `export()`, but `saveDatabase()` re-asserts it immediately afterwards.
+ *    The explicit DELETE stays regardless, because "Löschen muss löschen"
+ *    (design 8) must not rest on a pragma that one line in another module can
+ *    switch off. While it WAS off, the transcript text stayed behind as orphan
+ *    rows -- the one way nobody would notice.
  * 3. **Only a file inside the spool directory is ever unlinked.** Not a
  *    formality: `audio_path` does NOT always hold the spool copy. A recording
  *    that was refused before it was ever copied carries the USER'S OWN path
