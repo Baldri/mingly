@@ -255,3 +255,36 @@ describe('the script as the build actually invokes it', () => {
     expect(readFileSync(outPath, 'utf-8')).toContain('IS_PRODUCTION_SECRET = true')
   })
 })
+
+describe('.env.example documents the variable the gate requires', () => {
+  // The packaging gate made MINGLY_LICENSE_SECRET load-bearing: without it
+  // every pack or dist run stops. The file that documents this project's
+  // environment did not name it at all, while the comment on ENV_PLACEHOLDER
+  // claimed the placeholder ships there. Both were wrong in the same place.
+  // This was a documentation defect rather than an outage only because the
+  // failure message names the variable -- discovery by hitting the wall.
+  const examplePath = join(REPO_ROOT, '.env.example')
+  const example = readFileSync(examplePath, 'utf-8')
+
+  it('documents other variables, so an empty or moved file cannot pass silently', () => {
+    // Positive control for the two assertions below. An absent file would make
+    // them read like "all clear".
+    expect(example).toMatch(/^MINGLY_PORT=/m)
+  })
+
+  it('names MINGLY_LICENSE_SECRET', () => {
+    expect(
+      example,
+      `${ENV_VAR} stops every packaging build when absent, but .env.example does not mention it.`,
+    ).toMatch(new RegExp(`^${ENV_VAR}=`, 'm'))
+  })
+
+  it('copying it to .env still yields no secret, whatever value it carries', () => {
+    // A guard, not a reproduction: this already held before the variable was
+    // documented, because a missing line yields undefined too. It stays so that
+    // documenting the variable can never turn the example into a usable key --
+    // an empty value and the `your-secret-here` placeholder both qualify, a
+    // real one would not.
+    expect(loadEnvSecret({}, examplePath)).toBeUndefined()
+  })
+})
