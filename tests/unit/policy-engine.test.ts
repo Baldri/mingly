@@ -187,3 +187,77 @@ describe('an unknown workspace class reaching the policy through classify', () =
     expect(classify([], FROM_STORAGE).reason).toContain('WORKSPACE_CLASS_FROM_STORAGE')
   })
 })
+
+describe('the shipped rule set is well formed', () => {
+  /**
+   * A guard for the half of the fail-open that evaluate() deliberately leaves
+   * unchecked -- see the DEBT marker there. `atLeast` compares
+   * SENSITIVITY_ORDER[threshold]; a threshold outside the vocabulary is
+   * undefined, so every comparison is false and the rule silently never
+   * fires. A typo in the strictest rule does not raise, it DROPS that rule,
+   * and the decision falls through to the `!rule` branch, which permits every
+   * candidate.
+   *
+   * TypeScript catches that in DEFAULT_POLICY today -- but only while the rule
+   * set stays a literal in typed code, and only while nobody widens the
+   * field. These assertions hold either way, and they fail at test time rather
+   * than in a routing decision nobody reads.
+   *
+   * The two vocabularies below are written out here rather than imported from
+   * the modules under test: an expectation taken from the subject cannot
+   * contradict it. `Record<T, true>` keeps them complete anyway -- tsc fails
+   * in THIS file if a union member is added or removed, so the list cannot
+   * drift the way a handcopied one does.
+   */
+  const KNOWN_LEVELS: Record<Classification['level'], true> = {
+    low: true,
+    medium: true,
+    high: true,
+    critical: true
+  }
+
+  const KNOWN_RESIDENCIES: Record<Residency, true> = {
+    CH: true,
+    EU: true,
+    US: true,
+    'on-device': true,
+    unknown: true
+  }
+
+  it('declares every rule threshold in the level vocabulary', () => {
+    // Positive control for the three assertions below: an empty rule set
+    // would satisfy all of them by having nothing to check.
+    expect(DEFAULT_POLICY.rules.length).toBeGreaterThan(0)
+
+    for (const rule of DEFAULT_POLICY.rules) {
+      expect(Object.keys(KNOWN_LEVELS), `rule "${rule.id}" threshold`).toContain(rule.minSensitivity)
+    }
+  })
+
+  it('declares every permitted residency in the residency vocabulary', () => {
+    for (const rule of DEFAULT_POLICY.rules) {
+      expect(rule.allowedResidency.length, `rule "${rule.id}" permits nothing`).toBeGreaterThan(0)
+
+      for (const residency of rule.allowedResidency) {
+        expect(Object.keys(KNOWN_RESIDENCIES), `rule "${rule.id}" residency`).toContain(residency)
+      }
+    }
+  })
+
+  it('gives no two rules the same threshold', () => {
+    // evaluate() resolves a tie by list order and says so in its own comment:
+    // such a rule set is an authoring error, not a case it arbitrates
+    // meaningfully. So the shipped set must not contain one.
+    const thresholds = DEFAULT_POLICY.rules.map((rule) => rule.minSensitivity)
+
+    expect(new Set(thresholds).size).toBe(thresholds.length)
+  })
+
+  it('gives every rule a distinct id, because the id is what the audit entry carries', () => {
+    // Two rules under one id make `appliedRule` ambiguous after the fact --
+    // the audit entry would name a rule without identifying it.
+    const ids = DEFAULT_POLICY.rules.map((rule) => rule.id)
+
+    expect(new Set(ids).size).toBe(ids.length)
+  })
+})
