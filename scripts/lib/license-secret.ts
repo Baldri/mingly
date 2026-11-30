@@ -20,7 +20,14 @@ export const ENV_VAR = 'MINGLY_LICENSE_SECRET'
  */
 export const DEV_FALLBACK = 'mingly-dev-secret-not-for-production'
 
-/** The placeholder `.env.example` ships. It is not a secret. */
+/**
+ * A placeholder that must never be taken for a secret. `.env.example` ships
+ * the key EMPTY rather than carrying this string -- an empty value is already
+ * rejected by the `(.+)` in `loadEnvSecret`. The check stays because a `.env`
+ * copied from an older example, or typed by hand from a doc, can still hold
+ * it. An earlier version of this comment claimed `.env.example` ships the
+ * placeholder; it did not mention the variable at all.
+ */
 const ENV_PLACEHOLDER = 'your-secret-here'
 
 /**
