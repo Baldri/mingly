@@ -26,10 +26,13 @@ import {
   initializeDatabase,
   closeDatabase,
   saveDatabase,
-  dbGet
+  dbGet,
+  dbRun,
+  DEFAULT_TENANT_ID
 } from '../../src/main/database/index'
 import { ConversationModel } from '../../src/main/database/models/conversation'
 import { MessageModel } from '../../src/main/database/models/message'
+import { TranscriptionModel } from '../../src/main/database/models/transcription'
 import { configureLogger } from '../../src/shared/logger'
 import type { MessageAttachment } from '../../src/shared/types'
 
@@ -105,5 +108,55 @@ describe('deleting a conversation', () => {
 
     expect(count('messages')).toBe(0)
     expect(count('message_attachments')).toBe(0)
+  })
+})
+
+/**
+ * The third of the four ON DELETE CASCADE declarations in the schema. The
+ * fourth, comparison_results -> comparison_sessions, has no delete path in the
+ * tree at all: nothing deletes a comparison session, so there is no behaviour
+ * to pin and no risk to guard. Measured 2026-11-30 over src/.
+ */
+describe('deleting a transcription job', () => {
+  let tmpDir: string
+
+  beforeAll(() => {
+    configureLogger({ level: 'error' })
+  })
+
+  beforeEach(async () => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mingly-cascade-job-'))
+    await initializeDatabase(tmpDir)
+  })
+
+  afterEach(() => {
+    closeDatabase()
+    fs.rmSync(tmpDir, { recursive: true, force: true })
+  })
+
+  it('removes its segments through the schema, not through retention.ts', () => {
+    // Deliberately NOT via retention.deleteJob: that function deletes the
+    // segments itself, so it would answer green whether or not the cascade
+    // works. A bare DELETE on the parent is the only way to ask whether the
+    // schema carries the guarantee. Without the pragma re-asserted in
+    // saveDatabase() the segment row survives this delete.
+    const job = TranscriptionModel.createJob(
+      DEFAULT_TENANT_ID,
+      'ws-cascade',
+      '/tmp/does-not-need-to-exist.wav',
+      'target-1'
+    )
+    TranscriptionModel.saveSegments(job.id, [
+      { jobId: job.id, index: 0, startMs: 0, endMs: 500, speaker: 'A', text: 'Guten Tag' }
+    ])
+    saveDatabase()
+
+    expect(count('transcription_jobs')).toBe(1)
+    expect(count('transcription_segments')).toBe(1)
+
+    dbRun('DELETE FROM transcription_jobs WHERE id = ?', [job.id])
+
+    expect(count('transcription_jobs')).toBe(0)
+    expect(count('transcription_segments')).toBe(0)
   })
 })

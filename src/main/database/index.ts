@@ -694,10 +694,22 @@ function migration12(database: SqlJsDatabase): void {
   `)
 
   // `segment_index` instead of `index`, which is a reserved SQL word.
-  // The foreign key is declared like the ones on messages and attachments, but
-  // is NOT enforced at runtime: sql.js resets PRAGMA foreign_keys to 0 on every
-  // export(), i.e. on every saveDatabase(). Whoever deletes a job must delete
-  // its segments explicitly; the cascade only applies once enforcement is on.
+  //
+  // The foreign key is declared like the ones on messages and attachments, and
+  // it IS enforced. sql.js still resets PRAGMA foreign_keys to 0 on every
+  // export(), but saveDatabase() re-asserts it immediately afterwards -- see
+  // the measurement recorded there. Deleting a job therefore takes its
+  // segments with it. An earlier version of this comment said the opposite,
+  // which was true until that re-assertion landed.
+  //
+  // retention.ts deletes the segments explicitly anyway and keeps doing so on
+  // purpose: "Loeschen muss loeschen" must not rest on a pragma that one line
+  // in another module can switch off.
+  //
+  // What this means for a new child table HERE: declaring a foreign key is no
+  // longer documentation. A child of a deleted parent is gone, so a table that
+  // has to OUTLIVE its parent -- an audit trail, say -- must not declare the
+  // cascade. tests/unit/cascade-deletes.test.ts pins the enforcement.
   database.run(`
     CREATE TABLE IF NOT EXISTS transcription_segments (
       job_id TEXT NOT NULL,
