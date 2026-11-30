@@ -90,18 +90,67 @@ export function decide(input: DecisionInput): Decision {
   return { action: 'write-fallback' }
 }
 
-/** Environment first, then `.env`. Unchanged from the original script. */
+/**
+ * A `.env` value that begins and ends with the same quote character.
+ *
+ * In a dotenv file that is almost always the convention bleeding through --
+ * the author meant the quotes as delimiters. The two readings differ by a
+ * secret (`"abc"` signs with the quotes, `abc` without), and stripping them
+ * would be a guess. A wrong guess here is invisible: the build succeeds, the
+ * website signs with its own unquoted key, and the shipped app rejects every
+ * licence it is handed, after the customer has paid. So a value shaped like
+ * this is a reason to stop, not something to quietly repair.
+ *
+ * Only `.env` is read this way. A value reaching `process.env` has been
+ * through a shell, which eats unescaped quotes, so quotes that survive were
+ * escaped on purpose or typed into a CI secret field -- where no quoting
+ * convention invites them. There they are part of the secret, and
+ * `loadEnvSecret` passes them through untouched. That asymmetry is also the
+ * escape hatch for a key that really does begin and end with a quote.
+ */
+function looksQuoteDelimited(value: string): boolean {
+  const first = value[0]
+  if (first !== '"' && first !== "'") return false
+  return value.length >= 2 && value.endsWith(first)
+}
+
+/**
+ * Environment first, then `.env`.
+ *
+ * Both paths trim now; the environment path did not. The website trims
+ * `LICENSE_HMAC_SECRET` before signing, so a trailing newline on this side
+ * alone was enough to bake a different key from the same configured secret.
+ * The placeholder is compared after trimming for the same reason: with a
+ * trailing space it is still the placeholder, and it used to slip through as
+ * a secret.
+ */
 export function loadEnvSecret(env: NodeJS.ProcessEnv, envPath: string): string | undefined {
-  const fromEnv = env[ENV_VAR]
+  const fromEnv = env[ENV_VAR]?.trim()
   if (fromEnv) return fromEnv
 
-  if (existsSync(envPath)) {
-    const content = readFileSync(envPath, 'utf-8')
-    const match = content.match(new RegExp(`^${ENV_VAR}=(.+)$`, 'm'))
-    if (match && match[1] && match[1] !== ENV_PLACEHOLDER) return match[1].trim()
+  if (!existsSync(envPath)) return undefined
+
+  const content = readFileSync(envPath, 'utf-8')
+  const match = content.match(new RegExp(`^${ENV_VAR}=(.+)$`, 'm'))
+  if (!match || !match[1]) return undefined
+
+  const value = match[1].trim()
+  if (!value || value === ENV_PLACEHOLDER) return undefined
+
+  if (looksQuoteDelimited(value)) {
+    throw new Error(
+      `${ENV_VAR} in ${envPath} is wrapped in quotes.\n` +
+        `  This file is read with a plain regular expression, not a dotenv\n` +
+        `  parser, so the quotes would become part of the HMAC key. The\n` +
+        `  website signs licence keys with LICENSE_HMAC_SECRET exactly as it\n` +
+        `  is configured, so a build with the quotes baked in rejects every\n` +
+        `  key it is given -- silently, after the customer has paid. Remove\n` +
+        `  the quotes; if the secret itself begins and ends with one, set\n` +
+        `  ${ENV_VAR} in the environment rather than in this file.`
+    )
   }
 
-  return undefined
+  return value
 }
 
 export function readExisting(outPath: string): ExistingModule {
