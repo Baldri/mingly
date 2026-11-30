@@ -117,6 +117,47 @@ describe('loadEnvSecret', () => {
   it('returns undefined when there is no file at all', () => {
     expect(loadEnvSecret({}, envPath)).toBeUndefined()
   })
+
+  it('trims whitespace around the environment value, as the website does', () => {
+    expect(loadEnvSecret({ [ENV_VAR]: ` ${REAL_SECRET}\n` }, envPath)).toBe(REAL_SECRET)
+  })
+
+  it('falls through to the file when the environment holds only whitespace', () => {
+    writeFileSync(envPath, `${ENV_VAR}=from-file\n`, 'utf-8')
+    expect(loadEnvSecret({ [ENV_VAR]: '   ' }, envPath)).toBe('from-file')
+  })
+
+  it('ignores the placeholder even with trailing whitespace', () => {
+    writeFileSync(envPath, `${ENV_VAR}=your-secret-here  \n`, 'utf-8')
+    expect(loadEnvSecret({}, envPath)).toBeUndefined()
+  })
+
+  it('refuses a double-quoted value in .env instead of signing with the quotes', () => {
+    writeFileSync(envPath, `${ENV_VAR}="${REAL_SECRET}"\n`, 'utf-8')
+    expect(() => loadEnvSecret({}, envPath)).toThrow(/quotes/i)
+  })
+
+  it('refuses a single-quoted value too', () => {
+    writeFileSync(envPath, `${ENV_VAR}='${REAL_SECRET}'\n`, 'utf-8')
+    expect(() => loadEnvSecret({}, envPath)).toThrow(new RegExp(ENV_VAR))
+  })
+
+  // The other half of the behaviour matrix. Each of the three below is
+  // already green before the quote check exists: they are here to catch it
+  // reaching too far, not to show that it works.
+  it('leaves a quote in the middle of a value alone', () => {
+    writeFileSync(envPath, `${ENV_VAR}=ab"cd\n`, 'utf-8')
+    expect(loadEnvSecret({}, envPath)).toBe('ab"cd')
+  })
+
+  it('leaves mismatched quotes alone rather than guessing', () => {
+    writeFileSync(envPath, `${ENV_VAR}="abc'\n`, 'utf-8')
+    expect(loadEnvSecret({}, envPath)).toBe(`"abc'`)
+  })
+
+  it('passes quotes from the real environment through -- there they are the secret', () => {
+    expect(loadEnvSecret({ [ENV_VAR]: `"${REAL_SECRET}"` }, envPath)).toBe(`"${REAL_SECRET}"`)
+  })
 })
 
 describe('readExisting', () => {
@@ -253,6 +294,20 @@ describe('the script as the build actually invokes it', () => {
 
     expect(result.status).toBe(0)
     expect(readFileSync(outPath, 'utf-8')).toContain('IS_PRODUCTION_SECRET = true')
+  })
+
+  // The claim that matters for a build: a quoted value does not merely come
+  // back odd from a function, it stops the run and leaves no module behind.
+  // Without the check this exits 0 and writes a module whose key carries the
+  // quotes -- which is the whole failure, and it is silent.
+  it('stops even an ordinary build when .env wraps the secret in quotes', () => {
+    writeFileSync(envPath, `${ENV_VAR}="${REAL_SECRET}"\n`, 'utf-8')
+
+    const result = run(['--out', outPath, '--env', envPath], {})
+
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain(ENV_VAR)
+    expect(existsSync(outPath)).toBe(false)
   })
 })
 
