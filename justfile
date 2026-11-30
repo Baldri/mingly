@@ -43,8 +43,13 @@ build-renderer:
     npm run build:renderer
 
 # === Package ===
+# Delegates rather than repeating the chain: dist:mac already carries
+# `npm run verify:license-secret`, which stops a packaging run that has no
+# MINGLY_LICENSE_SECRET. Spelling `npm run build && npx electron-builder -m`
+# out here once meant this recipe packaged a distributable with the public dev
+# fallback as the licence key -- the same gap the CI release job had.
 package:
-    npm run build && npx electron-builder -m
+    npm run dist:mac
 
 # === Health ===
 health:
