@@ -27,7 +27,7 @@ Mingly is a privacy-first multi-LLM desktop app from Switzerland. Use Claude, Ch
 ### Context Engineering (v0.5.0)
 - **Progress Recitation** — Agents stay on track with injected step summaries (prevents Lost-in-the-Middle)
 - **Error Learning** — Full error context preserved so agents learn from and avoid repeated mistakes
-- **KV-Cache Optimization** — Deterministic tool ordering + stable prompt structure for 90% cost reduction on Anthropic
+- **Stable Prompt Prefix** — Deterministic tool ordering and a constant system prompt keep the prompt prefix identical between agent steps, a prerequisite for provider-side prompt caching
 - **File-based Memory** — Large results externalized to temp files, keeping the context window lean
 - **Multi-Ollama Load Balancing** — Distribute workload across multiple Ollama instances on your local network
 
